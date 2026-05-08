@@ -60,23 +60,22 @@ def draw_walls():
                 x = (c + 1) * CELL_SIZE
                 y = r * CELL_SIZE
                 pygame.draw.line(screen, WHITE, (x, y), (x, y + CELL_SIZE), 2)
-
-def draw_markers():
-    for r in range(ROWS):
-        if left_open[r]:
-            x = 10
-            y = r * CELL_SIZE + CELL_SIZE // 2 - 5
-            text = font.render("S", True, GREEN)
-            screen.blit(text, (x, y))
-            break
     
+    # Draw left boundary
     for r in range(ROWS):
-        if right_open[r]:
-            x = WIDTH - 20
-            y = r * CELL_SIZE + CELL_SIZE // 2 - 5
-            text = font.render("E", True, YELLOW)
-            screen.blit(text, (x, y))
-            break
+        if not left_open[r]:
+            y = r * CELL_SIZE
+            pygame.draw.line(screen, WHITE, (0, y), (0, y + CELL_SIZE), 2)
+    
+    # Draw right boundary
+    for r in range(ROWS):
+        if not right_open[r]:
+            y = r * CELL_SIZE
+            x = WIDTH
+            pygame.draw.line(screen, WHITE, (x, y), (x, y + CELL_SIZE), 2)
+    
+    # Draw bottom boundary
+    pygame.draw.line(screen, WHITE, (0, HEIGHT), (WIDTH, HEIGHT), 2)
 
 def draw_mouse(r, c):
     x = c * CELL_SIZE + CELL_SIZE // 2
@@ -100,17 +99,24 @@ def draw_markers():
             screen.blit(text, (x, y))
             break
 
+def draw_info():
+    y_offset = HEIGHT - 25
+    text1 = font.render("SPACE: Solve | R: New Maze | ESC: Exit", True, GRAY)
+    screen.blit(text1, (10, y_offset))
+    
+    if solved_path:
+        text2 = font.render("SOLVED! ✓", True, GREEN)
+        screen.blit(text2, (WIDTH - 100, y_offset))
+
 def generate_maze():
     global north_wall, east_wall, visited, left_open, right_open
     
-    # Reset everything
     for r in range(ROWS):
         for c in range(COLS):
             north_wall[r][c] = 1
             east_wall[r][c] = 1
             visited[r][c] = False
     
-    # Start at random cell
     start_r = random.randint(0, ROWS - 1)
     start_c = random.randint(0, COLS - 1)
     visited[start_r][start_c] = True
@@ -120,14 +126,12 @@ def generate_maze():
     while stack:
         r, c = stack[-1]
         
-        # Draw animation
         screen.fill(BACKGROUND)
         draw_walls()
         draw_mouse(r, c)
         pygame.display.flip()
         pygame.time.wait(10)
         
-        # Find unvisited neighbors
         neighbors = []
         if r > 0 and not visited[r-1][c]:
             neighbors.append(('up', r-1, c))
@@ -155,7 +159,6 @@ def generate_maze():
         else:
             stack.pop()
     
-    # Select random start and end on left/right edges
     for r in range(ROWS):
         left_open[r] = False
         right_open[r] = False
@@ -165,12 +168,96 @@ def generate_maze():
     left_open[start_row] = True
     right_open[end_row] = True
 
+def solve_maze():
+    global solved_path, dead_ends
+    
+    solved_path = []
+    dead_ends = []
+    solver_visited = [[False for c in range(COLS)] for r in range(ROWS)]
+    
+    start_r = 0
+    end_r = 0
+    for r in range(ROWS):
+        if left_open[r]:
+            start_r = r
+        if right_open[r]:
+            end_r = r
+    
+    stack = [(start_r, 0)]
+    solver_visited[start_r][0] = True
+    
+    while stack:
+        r, c = stack[-1]
+        
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return False
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    return False
+        
+        screen.fill(BACKGROUND)
+        draw_walls()
+        draw_markers()
+        draw_info()
+        
+        for pr, pc in stack:
+            draw_cell(pr, pc, DARK_RED)
+        
+        for dr, dc in dead_ends:
+            draw_cell(dr, dc, DARK_BLUE)
+        
+        draw_mouse(r, c)
+        pygame.display.flip()
+        pygame.time.wait(20)
+        
+        if r == end_r and c == COLS - 1:
+            solved_path = list(stack)
+            for _ in range(5):
+                screen.fill(BACKGROUND)
+                draw_walls()
+                draw_markers()
+                draw_info()
+                for pr, pc in solved_path:
+                    draw_cell(pr, pc, YELLOW)
+                pygame.display.flip()
+                pygame.time.wait(100)
+                screen.fill(BACKGROUND)
+                draw_walls()
+                draw_markers()
+                draw_info()
+                for pr, pc in solved_path:
+                    draw_cell(pr, pc, DARK_RED)
+                pygame.display.flip()
+                pygame.time.wait(100)
+            return True
+        
+        moves = []
+        if r > 0 and north_wall[r][c] == 0 and not solver_visited[r-1][c]:
+            moves.append((r-1, c))
+        if r < ROWS-1 and north_wall[r+1][c] == 0 and not solver_visited[r+1][c]:
+            moves.append((r+1, c))
+        if c > 0 and east_wall[r][c-1] == 0 and not solver_visited[r][c-1]:
+            moves.append((r, c-1))
+        if c < COLS-1 and east_wall[r][c] == 0 and not solver_visited[r][c+1]:
+            moves.append((r, c+1))
+        
+        if moves:
+            nr, nc = moves[0]
+            solver_visited[nr][nc] = True
+            stack.append((nr, nc))
+        else:
+            dead_r, dead_c = stack.pop()
+            dead_ends.append((dead_r, dead_c))
+    
+    return False
+
 def main():
     generate_maze()
     
-    pygame.display.set_caption('Maze Generator - Complete! SPACE to Solve, R for New Maze')
-    
+    solved = False
     running = True
+    
     while running:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -178,13 +265,27 @@ def main():
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     running = False
+                if event.key == pygame.K_SPACE and not solved:
+                    solved = solve_maze()
                 if event.key == pygame.K_r:
                     generate_maze()
+                    solved = False
         
-        screen.fill(BACKGROUND)
-        draw_walls()
-        draw_markers()
-        pygame.display.flip()
+        if solved and solved_path:
+            screen.fill(BACKGROUND)
+            draw_walls()
+            draw_markers()
+            draw_info()
+            for pr, pc in solved_path:
+                draw_cell(pr, pc, DARK_RED)
+            pygame.display.flip()
+        else:
+            screen.fill(BACKGROUND)
+            draw_walls()
+            draw_markers()
+            draw_info()
+            pygame.display.flip()
+        
         clock.tick(60)
     
     pygame.quit()
